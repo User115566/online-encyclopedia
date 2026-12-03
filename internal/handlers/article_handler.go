@@ -78,7 +78,6 @@ http.Error(w, `{"error":"Invalid JSON"}`, http.StatusBadRequest)
 return
 }
 
-// Если изменился заголовок или текст — сохраняем прошлую версию в историю
 if (updated.Title != "" && updated.Title != item.Title) || (updated.Content != "" && updated.Content != item.Content) {
 oldVersion := models.ArticleVersion{
 VersionID: len(item.Versions) + 1,
