@@ -1,19 +1,26 @@
-package main
+﻿package main
 
 import (
-	"fmt"
-	"log"
-	"net/http"
+"log"
+"net/http"
+
+"github.com/gorilla/mux"
+"online-encyclopedia/internal/handlers"
 )
 
 func main() {
-	http.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		fmt.Fprint(w, "<h1>Онлайн-энциклопедия</h1><p>Каркас приложения на Golang успешно запущен!</p>")
-	})
+r := mux.NewRouter()
 
-	log.Println("Сервер запущен на http://localhost:8080")
-	if err := http.ListenAndServe(":8080", nil); err != nil {
-		log.Fatal(err)
-	}
+r.HandleFunc("/api/articles", handlers.GetArticles).Methods("GET")
+r.HandleFunc("/api/articles/{id}", handlers.GetArticleByID).Methods("GET")
+r.HandleFunc("/api/articles", handlers.CreateArticle).Methods("POST")
+r.HandleFunc("/api/articles/{id}", handlers.UpdateArticle).Methods("PUT")
+r.HandleFunc("/api/articles/{id}", handlers.DeleteArticle).Methods("DELETE")
+r.HandleFunc("/api/categories", handlers.GetCategories).Methods("GET")
+r.HandleFunc("/api/reports/summary", handlers.GetReportSummary).Methods("GET")
+
+log.Println("Server started at http://localhost:8080")
+if err := http.ListenAndServe(":8080", r); err != nil {
+log.Fatal(err)
+}
 }
