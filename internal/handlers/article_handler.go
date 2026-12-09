@@ -6,18 +6,23 @@ import (
 "strconv"
 
 "github.com/gorilla/mux"
-"github.com/jmoiron/sqlx"
-"online-encyclopedia/internal/models"
+"online-encyclopedia/internal/dto"
+"online-encyclopedia/internal/service"
 )
 
 type Handler struct {
-DB *sqlx.DB
+Service *service.ArticleService
 }
 
+// GetArticles godoc
+// @Summary Получить список всех статей
+// @Tags articles
+// @Produce json
+// @Success 200 {array} dto.ArticleResponse
+// @Router /api/articles [get]
 func (h *Handler) GetArticles(w http.ResponseWriter, r *http.Request) {
 w.Header().Set("Content-Type", "application/json; charset=utf-8")
-var articles []models.Article
-err := h.DB.Select(&articles, "SELECT article_id, title, content, status, category_id, author_id, archive_reason, created_at FROM articles ORDER BY article_id")
+articles, err := h.Service.GetAllArticles()
 if err != nil {
 http.Error(w, `{"error":"Failed to fetch articles"}`, http.StatusInternalServerError)
 return
@@ -25,6 +30,14 @@ return
 json.NewEncoder(w).Encode(articles)
 }
 
+// GetArticleByID godoc
+// @Summary Получить статью по ID (с историей версий)
+// @Tags articles
+// @Produce json
+// @Param id path int true "ID статьи"
+// @Success 200 {object} dto.ArticleResponse
+// @Failure 404 {object} map[string]string
+// @Router /api/articles/{id} [get]
 func (h *Handler) GetArticleByID(w http.ResponseWriter, r *http.Request) {
 w.Header().Set("Content-Type", "application/json; charset=utf-8")
 id, err := strconv.Atoi(mux.Vars(r)["id"])
@@ -32,35 +45,48 @@ if err != nil {
 http.Error(w, `{"error":"Invalid ID"}`, http.StatusBadRequest)
 return
 }
-var article models.Article
-err = h.DB.Get(&article, "SELECT article_id, title, content, status, category_id, author_id, archive_reason, created_at FROM articles WHERE article_id=$1", id)
+article, err := h.Service.GetArticleByID(id)
 if err != nil {
 http.Error(w, `{"error":"Article not found"}`, http.StatusNotFound)
 return
 }
-_ = h.DB.Select(&article.Versions, "SELECT version_id, article_id, title, content, edited_by, created_at FROM article_versions WHERE article_id=$1 ORDER BY version_id", id)
 json.NewEncoder(w).Encode(article)
 }
 
+// CreateArticle godoc
+// @Summary Создать новую статью (черновик)
+// @Tags articles
+// @Accept json
+// @Produce json
+// @Param input body dto.CreateArticleRequest true "Данные новой статьи"
+// @Success 201 {object} dto.ArticleResponse
+// @Failure 400 {object} map[string]string
+// @Router /api/articles [post]
 func (h *Handler) CreateArticle(w http.ResponseWriter, r *http.Request) {
 w.Header().Set("Content-Type", "application/json; charset=utf-8")
-var a models.Article
-if err := json.NewDecoder(r.Body).Decode(&a); err != nil {
+var req dto.CreateArticleRequest
+if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 http.Error(w, `{"error":"Invalid JSON"}`, http.StatusBadRequest)
 return
 }
-a.Status = "draft"
-query := `INSERT INTO articles (title, content, status, category_id, author_id)
-          VALUES ($1, $2, $3, $4, $5) RETURNING article_id, created_at`
-err := h.DB.QueryRow(query, a.Title, a.Content, a.Status, a.CategoryID, a.AuthorID).Scan(&a.ID, &a.CreatedAt)
+created, err := h.Service.CreateArticle(req)
 if err != nil {
-http.Error(w, `{"error":"Failed to create article in DB"}`, http.StatusInternalServerError)
+http.Error(w, `{"error":"`+err.Error()+`"}`, http.StatusBadRequest)
 return
 }
 w.WriteHeader(http.StatusCreated)
-json.NewEncoder(w).Encode(a)
+json.NewEncoder(w).Encode(created)
 }
 
+// UpdateArticle godoc
+// @Summary Обновить статью (редактирование, рецензирование, архивирование)
+// @Tags articles
+// @Accept json
+// @Produce json
+// @Param id path int true "ID статьи"
+// @Param input body dto.UpdateArticleRequest true "Обновляемые поля"
+// @Success 200 {object} dto.ArticleResponse
+// @Router /api/articles/{id} [put]
 func (h *Handler) UpdateArticle(w http.ResponseWriter, r *http.Request) {
 w.Header().Set("Content-Type", "application/json; charset=utf-8")
 id, err := strconv.Atoi(mux.Vars(r)["id"])
@@ -68,67 +94,47 @@ if err != nil {
 http.Error(w, `{"error":"Invalid ID"}`, http.StatusBadRequest)
 return
 }
-var current models.Article
-if err := h.DB.Get(&current, "SELECT article_id, title, content, status, category_id, author_id, archive_reason FROM articles WHERE article_id=$1", id); err != nil {
-http.Error(w, `{"error":"Article not found"}`, http.StatusNotFound)
-return
-}
-var updated models.Article
-if err := json.NewDecoder(r.Body).Decode(&updated); err != nil {
+var req dto.UpdateArticleRequest
+if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 http.Error(w, `{"error":"Invalid JSON"}`, http.StatusBadRequest)
 return
 }
-if (updated.Title != "" && updated.Title != current.Title) || (updated.Content != "" && updated.Content != current.Content) {
-_, _ = h.DB.Exec("INSERT INTO article_versions (article_id, title, content, edited_by) VALUES ($1, $2, $3, $4)",
-current.ID, current.Title, current.Content, current.AuthorID)
-}
-if updated.Title != "" {
-current.Title = updated.Title
-}
-if updated.Content != "" {
-current.Content = updated.Content
-}
-if updated.Status != "" {
-current.Status = updated.Status
-}
-if updated.CategoryID != 0 {
-current.CategoryID = updated.CategoryID
-}
-if updated.ArchiveReason != nil {
-current.ArchiveReason = updated.ArchiveReason
-}
-_, err = h.DB.Exec("UPDATE articles SET title=$1, content=$2, status=$3, category_id=$4, archive_reason=$5 WHERE article_id=$6",
-current.Title, current.Content, current.Status, current.CategoryID, current.ArchiveReason, id)
+updated, err := h.Service.UpdateArticle(id, req)
 if err != nil {
 http.Error(w, `{"error":"Failed to update article"}`, http.StatusInternalServerError)
 return
 }
-json.NewEncoder(w).Encode(current)
+json.NewEncoder(w).Encode(updated)
 }
 
+// DeleteArticle godoc
+// @Summary Удалить статью по ID
+// @Tags articles
+// @Param id path int true "ID статьи"
+// @Success 204 "No Content"
+// @Router /api/articles/{id} [delete]
 func (h *Handler) DeleteArticle(w http.ResponseWriter, r *http.Request) {
-w.Header().Set("Content-Type", "application/json; charset=utf-8")
 id, err := strconv.Atoi(mux.Vars(r)["id"])
 if err != nil {
 http.Error(w, `{"error":"Invalid ID"}`, http.StatusBadRequest)
 return
 }
-res, err := h.DB.Exec("DELETE FROM articles WHERE article_id=$1", id)
-if err != nil {
-http.Error(w, `{"error":"Failed to delete article"}`, http.StatusInternalServerError)
-return
-}
-if rows, _ := res.RowsAffected(); rows == 0 {
+if err := h.Service.DeleteArticle(id); err != nil {
 http.Error(w, `{"error":"Article not found"}`, http.StatusNotFound)
 return
 }
 w.WriteHeader(http.StatusNoContent)
 }
 
+// GetCategories godoc
+// @Summary Получить список категорий
+// @Tags categories
+// @Produce json
+// @Success 200 {array} models.Category
+// @Router /api/categories [get]
 func (h *Handler) GetCategories(w http.ResponseWriter, r *http.Request) {
 w.Header().Set("Content-Type", "application/json; charset=utf-8")
-var categories []models.Category
-err := h.DB.Select(&categories, "SELECT category_id, name, parent_id FROM categories ORDER BY category_id")
+categories, err := h.Service.GetCategories()
 if err != nil {
 http.Error(w, `{"error":"Failed to fetch categories"}`, http.StatusInternalServerError)
 return
@@ -136,21 +142,18 @@ return
 json.NewEncoder(w).Encode(categories)
 }
 
+// GetReportSummary godoc
+// @Summary Получить сводный отчёт по статьям
+// @Tags reports
+// @Produce json
+// @Success 200 {object} dto.ReportSummaryResponse
+// @Router /api/reports/summary [get]
 func (h *Handler) GetReportSummary(w http.ResponseWriter, r *http.Request) {
 w.Header().Set("Content-Type", "application/json; charset=utf-8")
-var articles []models.Article
-if err := h.DB.Select(&articles, "SELECT status, category_id FROM articles"); err != nil {
+summary, err := h.Service.GetReportSummary()
+if err != nil {
 http.Error(w, `{"error":"Failed to build report"}`, http.StatusInternalServerError)
 return
-}
-summary := models.ReportSummary{
-TotalArticles: len(articles),
-ByStatus:      make(map[string]int),
-ByCategory:    make(map[int]int),
-}
-for _, a := range articles {
-summary.ByStatus[a.Status]++
-summary.ByCategory[a.CategoryID]++
 }
 json.NewEncoder(w).Encode(summary)
 }
