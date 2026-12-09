@@ -1,19 +1,31 @@
 package main
 
 import (
-	"fmt"
-	"log"
-	"net/http"
+"log"
+"net/http"
+
+"github.com/gorilla/mux"
+"online-encyclopedia/internal/db"
+"online-encyclopedia/internal/handlers"
 )
 
 func main() {
-	http.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		fmt.Fprint(w, "<h1>Онлайн-энциклопедия</h1><p>Каркас приложения на Golang успешно запущен!</p>")
-	})
+database := db.Connect()
+defer database.Close()
 
-	log.Println("Сервер запущен на http://localhost:8080")
-	if err := http.ListenAndServe(":8080", nil); err != nil {
-		log.Fatal(err)
-	}
+h := &handlers.Handler{DB: database}
+r := mux.NewRouter()
+
+r.HandleFunc("/api/articles", h.GetArticles).Methods("GET")
+r.HandleFunc("/api/articles/{id}", h.GetArticleByID).Methods("GET")
+r.HandleFunc("/api/articles", h.CreateArticle).Methods("POST")
+r.HandleFunc("/api/articles/{id}", h.UpdateArticle).Methods("PUT")
+r.HandleFunc("/api/articles/{id}", h.DeleteArticle).Methods("DELETE")
+r.HandleFunc("/api/categories", h.GetCategories).Methods("GET")
+r.HandleFunc("/api/reports/summary", h.GetReportSummary).Methods("GET")
+
+log.Println("Server with PostgreSQL started at http://localhost:8080")
+if err := http.ListenAndServe(":8080", r); err != nil {
+log.Fatal(err)
+}
 }
