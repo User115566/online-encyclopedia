@@ -1,0 +1,229 @@
+basePath: /
+definitions:
+  dto.ArticleResponse:
+    properties:
+      archive_reason:
+        type: string
+      author_id:
+        type: integer
+      category_id:
+        type: integer
+      content:
+        type: string
+      created_at:
+        type: string
+      id:
+        type: integer
+      status:
+        type: string
+      title:
+        type: string
+      versions:
+        items:
+          $ref: '#/definitions/dto.ArticleVersionDTO'
+        type: array
+    type: object
+  dto.ArticleVersionDTO:
+    properties:
+      content:
+        type: string
+      created_at:
+        type: string
+      edited_by:
+        type: integer
+      title:
+        type: string
+      version_id:
+        type: integer
+    type: object
+  dto.CreateArticleRequest:
+    properties:
+      author_id:
+        example: 1
+        type: integer
+      category_id:
+        example: 1
+        type: integer
+      content:
+        example: Описание слоистой архитектуры
+        type: string
+      title:
+        example: Архитектура Go
+        type: string
+    type: object
+  dto.ReportSummaryResponse:
+    properties:
+      by_category:
+        additionalProperties:
+          type: integer
+        type: object
+      by_status:
+        additionalProperties:
+          type: integer
+        type: object
+      total_articles:
+        type: integer
+    type: object
+  dto.UpdateArticleRequest:
+    properties:
+      archive_reason:
+        example: Устаревшая информация
+        type: string
+      category_id:
+        example: 1
+        type: integer
+      content:
+        example: Новый текст статьи
+        type: string
+      status:
+        example: published
+        type: string
+      title:
+        example: Обновлённый заголовок
+        type: string
+    type: object
+  models.Category:
+    properties:
+      id:
+        type: integer
+      name:
+        type: string
+      parent_id:
+        type: integer
+    type: object
+host: localhost:8080
+info:
+  contact: {}
+  description: API информационной системы «Онлайн-энциклопедия»
+  title: Online Encyclopedia REST API
+  version: "1.0"
+paths:
+  /api/articles:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/dto.ArticleResponse'
+            type: array
+      summary: Получить список всех статей
+      tags:
+      - articles
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Данные новой статьи
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/dto.CreateArticleRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/dto.ArticleResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Создать новую статью (черновик)
+      tags:
+      - articles
+  /api/articles/{id}:
+    delete:
+      parameters:
+      - description: ID статьи
+        in: path
+        name: id
+        required: true
+        type: integer
+      responses:
+        "204":
+          description: No Content
+      summary: Удалить статью по ID
+      tags:
+      - articles
+    get:
+      parameters:
+      - description: ID статьи
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/dto.ArticleResponse'
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Получить статью по ID (с историей версий)
+      tags:
+      - articles
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: ID статьи
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Обновляемые поля
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/dto.UpdateArticleRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/dto.ArticleResponse'
+      summary: Обновить статью (редактирование, рецензирование, архивирование)
+      tags:
+      - articles
+  /api/categories:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/models.Category'
+            type: array
+      summary: Получить список категорий
+      tags:
+      - categories
+  /api/reports/summary:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/dto.ReportSummaryResponse'
+      summary: Получить сводный отчёт по статьям
+      tags:
+      - reports
+swagger: "2.0"
