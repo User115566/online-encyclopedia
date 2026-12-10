@@ -3,18 +3,17 @@ package service
 import (
 "errors"
 
-"github.com/jmoiron/sqlx"
 "online-encyclopedia/internal/dto"
 "online-encyclopedia/internal/models"
+"online-encyclopedia/internal/repository"
 )
 
 type ArticleService struct {
-DB *sqlx.DB
+Repo *repository.ArticleRepository
 }
 
 func (s *ArticleService) GetAllArticles() ([]dto.ArticleResponse, error) {
-var articles []models.Article
-err := s.DB.Select(&articles, "SELECT article_id, title, content, status, category_id, author_id, archive_reason, created_at FROM articles ORDER BY article_id")
+articles, err := s.Repo.GetAllArticles()
 if err != nil {
 return nil, err
 }
@@ -26,13 +25,11 @@ return resp, nil
 }
 
 func (s *ArticleService) GetArticleByID(id int) (*dto.ArticleResponse, error) {
-var a models.Article
-err := s.DB.Get(&a, "SELECT article_id, title, content, status, category_id, author_id, archive_reason, created_at FROM articles WHERE article_id=$1", id)
+a, err := s.Repo.GetArticleByID(id)
 if err != nil {
 return nil, err
 }
-var versions []models.ArticleVersion
-_ = s.DB.Select(&versions, "SELECT version_id, article_id, title, content, edited_by, created_at FROM article_versions WHERE article_id=$1 ORDER BY version_id", id)
+versions, _ := s.Repo.GetArticleVersions(id)
 
 var vDTOs []dto.ArticleVersionDTO
 for _, v := range versions {
@@ -44,7 +41,7 @@ EditedBy:  v.EditedBy,
 CreatedAt: v.CreatedAt,
 })
 }
-res := mapArticleToDTO(a, vDTOs)
+res := mapArticleToDTO(*a, vDTOs)
 return &res, nil
 }
 
@@ -59,24 +56,19 @@ Status:     "draft",
 CategoryID: req.CategoryID,
 AuthorID:   req.AuthorID,
 }
-query := `INSERT INTO articles (title, content, status, category_id, author_id)
-          VALUES ($1, $2, $3, $4, $5) RETURNING article_id, created_at`
-err := s.DB.QueryRow(query, a.Title, a.Content, a.Status, a.CategoryID, a.AuthorID).Scan(&a.ID, &a.CreatedAt)
-if err != nil {
+if err := s.Repo.CreateArticle(&a); err != nil {
 return nil, err
 }
 res := mapArticleToDTO(a, nil)
 return &res, nil
 }
-
 func (s *ArticleService) UpdateArticle(id int, req dto.UpdateArticleRequest) (*dto.ArticleResponse, error) {
-var current models.Article
-if err := s.DB.Get(&current, "SELECT article_id, title, content, status, category_id, author_id, archive_reason, created_at FROM articles WHERE article_id=$1", id); err != nil {
+current, err := s.Repo.GetArticleByID(id)
+if err != nil {
 return nil, err
 }
 if (req.Title != "" && req.Title != current.Title) || (req.Content != "" && req.Content != current.Content) {
-_, _ = s.DB.Exec("INSERT INTO article_versions (article_id, title, content, edited_by) VALUES ($1, $2, $3, $4)",
-current.ID, current.Title, current.Content, current.AuthorID)
+_ = s.Repo.SaveArticleVersion(current.ID, current.Title, current.Content, current.AuthorID)
 }
 if req.Title != "" {
 current.Title = req.Title
@@ -93,35 +85,24 @@ current.CategoryID = req.CategoryID
 if req.ArchiveReason != nil {
 current.ArchiveReason = req.ArchiveReason
 }
-_, err := s.DB.Exec("UPDATE articles SET title=$1, content=$2, status=$3, category_id=$4, archive_reason=$5 WHERE article_id=$6",
-current.Title, current.Content, current.Status, current.CategoryID, current.ArchiveReason, id)
-if err != nil {
+if err := s.Repo.UpdateArticle(current); err != nil {
 return nil, err
 }
-res := mapArticleToDTO(current, nil)
+res := mapArticleToDTO(*current, nil)
 return &res, nil
 }
 
 func (s *ArticleService) DeleteArticle(id int) error {
-res, err := s.DB.Exec("DELETE FROM articles WHERE article_id=$1", id)
-if err != nil {
-return err
-}
-if rows, _ := res.RowsAffected(); rows == 0 {
-return errors.New("article not found")
-}
-return nil
+return s.Repo.DeleteArticle(id)
 }
 
 func (s *ArticleService) GetCategories() ([]models.Category, error) {
-var categories []models.Category
-err := s.DB.Select(&categories, "SELECT category_id, name, parent_id FROM categories ORDER BY category_id")
-return categories, err
+return s.Repo.GetCategories()
 }
 
 func (s *ArticleService) GetReportSummary() (*dto.ReportSummaryResponse, error) {
-var articles []models.Article
-if err := s.DB.Select(&articles, "SELECT status, category_id FROM articles"); err != nil {
+articles, err := s.Repo.GetAllArticles()
+if err != nil {
 return nil, err
 }
 summary := &dto.ReportSummaryResponse{

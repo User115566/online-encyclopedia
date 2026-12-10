@@ -9,6 +9,7 @@ httpSwagger "github.com/swaggo/http-swagger"
 _ "online-encyclopedia/docs"
 "online-encyclopedia/internal/db"
 "online-encyclopedia/internal/handlers"
+"online-encyclopedia/internal/repository"
 "online-encyclopedia/internal/service"
 )
 
@@ -21,7 +22,8 @@ func main() {
 database := db.Connect()
 defer database.Close()
 
-articleService := &service.ArticleService{DB: database}
+articleRepo := &repository.ArticleRepository{DB: database}
+articleService := &service.ArticleService{Repo: articleRepo}
 h := &handlers.Handler{Service: articleService}
 
 r := mux.NewRouter()
@@ -36,7 +38,7 @@ r.HandleFunc("/api/reports/summary", h.GetReportSummary).Methods("GET")
 
 r.PathPrefix("/swagger/").Handler(httpSwagger.WrapHandler)
 
-log.Println("Server with Swagger UI started at http://localhost:8080/swagger/index.html")
+log.Println("Server with Repository layer & Swagger UI started at http://localhost:8080/swagger/index.html")
 if err := http.ListenAndServe(":8080", r); err != nil {
 log.Fatal(err)
 }
